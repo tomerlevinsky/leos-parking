@@ -69,6 +69,7 @@
     PAY_SIGN_FAILED: "לא הצלחנו לפתוח את עמוד התשלום. נסו שוב בעוד רגע.",
     EXPIRED: "זמן ההחזקה של ההזמנה עבר. הזמינו מחדש.",
     ALREADY_PAID: "ההזמנה הזאת כבר שולמה.",
+    SESSION_EXPIRED: "החיבור פג. מתחברים מחדש…",
   };
   function err(e) {
     const m = String((e && (e.message || e.error)) || e || "");
@@ -78,21 +79,51 @@
     return "משהו השתבש. נסו שוב.";
   }
 
+  // Expired login (iPhone tabs left open for hours lose the background token refresh): renew once and retry.
+  const isAuthErr = (status, e) => status === 401 || /JWT|PGRST30[13]/i.test(String((e && (e.message || e.code || e.msg)) || ""));
+  let refreshing = null;
+  async function renew() {
+    if (!refreshing) refreshing = sb.auth.refreshSession().then(({ data, error }) => !error && !!(data && data.session)).catch(() => false).finally(() => setTimeout(() => (refreshing = null), 1000));
+    return refreshing;
+  }
+  function sessionExpired() {
+    toast("החיבור פג. מתחברים מחדש…");
+    setTimeout(async () => { try { await sb.auth.signOut({ scope: "local" }); } catch {} location.reload(); }, 1200);
+    const e = new Error("SESSION_EXPIRED"); e.code = "SESSION_EXPIRED"; return e;
+  }
   async function rpc(name, args) {
     if (DEMO) return window.PK_DEMO.rpc(name, args || {});
-    const { data, error } = await sb.rpc(name, args || {});
+    let { data, error, status } = await sb.rpc(name, args || {});
+    if (error && isAuthErr(status, error)) {
+      if (!(await renew())) throw sessionExpired();
+      ({ data, error, status } = await sb.rpc(name, args || {}));
+      if (error && isAuthErr(status, error)) throw sessionExpired();
+    }
     if (error) throw error;
     return data;
   }
+  // Renew the session when the app comes back to the foreground, before the user taps anything.
+  if (sb) document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState !== "visible") return;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session && (!session.expires_at || session.expires_at * 1000 - Date.now() < 5 * 60 * 1000)) await renew();
+    } catch {}
+  });
   async function fn(name, body) {
     if (DEMO) return window.PK_DEMO.fn(name, body);
     let bearer = C.SUPABASE_KEY;
     try { const { data: { session } } = await sb.auth.getSession(); if (session) bearer = session.access_token; } catch {}
-    const r = await fetch(`${C.SUPABASE_URL}/functions/v1/${name}`, {
+    const call = (b) => fetch(`${C.SUPABASE_URL}/functions/v1/${name}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", apikey: C.SUPABASE_KEY, Authorization: `Bearer ${bearer}` },
+      headers: { "Content-Type": "application/json", apikey: C.SUPABASE_KEY, Authorization: `Bearer ${b}` },
       body: JSON.stringify(body),
     });
+    let r = await call(bearer);
+    if (r.status === 401 && bearer !== C.SUPABASE_KEY && (await renew())) {
+      try { const { data: { session } } = await sb.auth.getSession(); if (session) bearer = session.access_token; } catch {}
+      r = await call(bearer);
+    }
     const j = await r.json().catch(() => ({}));
     if (!r.ok && !j.status) throw j;
     return j;
