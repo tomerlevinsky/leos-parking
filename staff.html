@@ -101,6 +101,7 @@
 <script>
 const { hm, esc, plateHTML, toast, err, rpc, israelNow, addDays, dateLabel, fmtPhone } = PK;
 const $ = (id) => document.getElementById(id);
+const myMin = () => (me && me.min) || cfg.client_min_minutes;
 let cfg, me, bookings = [], closures = [], spots = [], extraOpen = [], selDate = israelNow().day, armed = null;
 const DAYS = 21;
 
@@ -145,10 +146,10 @@ function render() {
   const ds = daySpots(selDate);
   $("fSpot").innerHTML = '<option value="0">הראשונה שפנויה</option>' + ds.map((x) => `<option value="${x.spot}">${esc(x.name)}</option>`).join("");
   PK.renderBoard($("board"), { cfg, day: selDate, blocks: dayBlocks, spots: ds, headEl: $("bhead"), onEmpty: (spot, min) => {
-    $("fSpot").value = String(spot); PK.fillStart($("fStart"), { cfg, day: selDate, minLen: cfg.client_min_minutes, pref: min }); fillDur(); update();
+    $("fSpot").value = String(spot); PK.fillStart($("fStart"), { cfg, day: selDate, minLen: myMin(), pref: min }); fillDur(); update();
     $("bookPanel").scrollIntoView({ behavior: "smooth", block: "start" });
   }});
-  PK.fillStart($("fStart"), { cfg, day: selDate, minLen: cfg.client_min_minutes }); fillDur(); update();
+  PK.fillStart($("fStart"), { cfg, day: selDate, minLen: myMin() }); fillDur(); update();
   $("dayLbl").textContent = dateLabel(selDate, true);
   const list = bookings.filter((b) => b.day === selDate);
   $("dayList").innerHTML = list.length ? list.map((b) => row(b, false)).join("") : '<p class="empty">אין הזמנות ביום הזה.</p>';
@@ -211,8 +212,8 @@ function row(b, withDate) {
     <div class="m"><span>${who}</span><div class="line">${plateHTML(b.plate)}${pill}${b.opens ? `<span class="pill p-free">השער נפתח ${b.opens}×</span>` : ""}${sentPill}</div>${phone}</div><div class="acts">${mineClient ? `<a class="ghost" href="${esc(waLink(b))}" target="_blank" rel="noopener" data-sent="${b.id}" style="text-decoration:none${wasSent(b.id) || b.opens ? "" : ";border-color:var(--accent);color:var(--accent);font-weight:600"}">שליחה בוואטסאפ</a>` : ""}${msg ? `<button type="button" class="ghost" data-msg="${esc(msg)}" data-sentid="${b.id}">העתקת הודעה ללקוח</button>` : ""}${b.bound ? `<button type="button" class="ghost" data-reset="${b.id}">פתיחה מטלפון אחר</button>` : ""}${b.gate ? `<button type="button" class="ghost" data-copy="${esc(`${location.origin}/gate.html?b=${b.id}&t=${b.gate}`)}">קישור לשער</button>` : ""}${act}</div></div>`;
 }
 function fillDur() {
-  PK.fillDur($("fDur"), { cfg, start: Number($("fStart").value), minLen: cfg.client_min_minutes, step: 30 });
-  $("durHint").textContent = `מינימום ${PK.fmtDur(cfg.client_min_minutes)} ללקוח, כדי שיהיה מרווח`;
+  PK.fillDur($("fDur"), { cfg, start: Number($("fStart").value), minLen: myMin(), step: 30 });
+  $("durHint").textContent = `מינימום ${PK.fmtDur(myMin())} ללקוח, כדי שיהיה מרווח`;
 }
 function pickSpot(s, e) { const w = Number($("fSpot").value); return (w ? [w] : daySpots(selDate).map((x) => x.spot)).find((sp) => PK.isFree(blocksAll(), selDate, sp, s, e)) || null; }
 function update() {
